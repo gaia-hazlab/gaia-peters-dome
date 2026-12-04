@@ -82,7 +82,6 @@ pixi install
 pixi run stage-all       # every dataset -> its group of data/peters_dome.zarr
 pixi run build-cube      # common UTM 5N 10 m grid -> group "datacube" of the same store
 pixi run report          # figures + docs/index.html for GitHub Pages
-pixi run atlas           # 3D atlas data bundle -> docs/atlas/data/ (viewer: docs/atlas/index.html); fetches 16 Terrain Tiles once
 pixi run test            # offline tests; `pixi run test-online` hits live services
 ```
 
@@ -123,6 +122,31 @@ Sentinel-2 bands and NDSI. Plus elevations (COP-30, ArcticDEM mosaic, post-event
 and their difference, ITS_LIVE speed, RGI glacier mask, landslide source/footprint mask,
 SHALTOP maximum thickness and speed, rasterized geology units (code table in attrs), and
 SoilGrids properties with a `depth` dimension.
+
+## 3D atlas (prototype)
+
+`docs/atlas/index.html`, served by Pages at `/atlas/`, reads the gaia-cli store staged by
+gaia-cli's `stage-event` workflow from `examples/peters-dome.yaml`
+(`s3.kopah.uw.edu/gaia-scratch/gaia-cli/github-workflows/peters-dome/peters-dome.zarr`) in the
+browser with zarrita.js. Nothing is baked into this repository:
+
+| Atlas layer | gaia-cli group | Done in the browser |
+|---|---|---|
+| Station network, record sections | `waveforms/{seismic,infrasound}/{channels,sites,<rate>hz}` | one Z channel per seismic site, one channel per infrasound station; band-pass (1-5 Hz, 0.5-5 Hz), 1 s envelope, per-trace scale (`docs/atlas/lib.js`) |
+| Terrain mesh, hillshade | `dem/cop30` | mesh every ~60 m, hillshade |
+| Before/after drapes | `rasters/sentinel2` | clearest pass per window by `scl`, true colour |
+| Regional relief | none | AWS Terrain Tiles, fetched by the page |
+
+SHALTOP frames, the force-time function and the landslide outlines are published results with
+no gaia-cli dataset yet. They sit in `docs/atlas/release/` (170 KB) until one exists.
+
+```bash
+python -m http.server --directory docs 8000   # then open http://localhost:8000/atlas/
+node tests/test_atlas_lib.mjs                  # projections, envelopes, scene classes
+```
+
+A first visit downloads about 45 MB from Kopah (32 MB of raw counts for the envelopes, 3 MB of
+DEM, 9 MB of Sentinel-2). `?store=<url>` reads another store of the same layout.
 
 ## Design choices that depart from gaia-cli defaults
 
