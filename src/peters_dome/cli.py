@@ -7,6 +7,7 @@ import logging
 import cyclopts
 from gaia_cli.cli import configure_logging
 
+from . import convert
 from .context import stage_geology, stage_glacier, stage_soil
 from .imagery import stage_dem, stage_optical, stage_sar
 from .met import stage_era5, stage_profile, stage_synoptic
@@ -32,6 +33,11 @@ for fn, name in [
     (stage_release, "release"),
 ]:
     stage_app.command(fn, name=name)
+
+convert_app = cyclopts.App(name="convert", help="Curated store for the 3D atlas: the gaia-cli staged store + release and envelope groups.")
+app.command(convert_app)
+convert_app.command(convert.fetch, name="fetch")
+convert_app.command(convert.run, name="run")
 
 
 def main():
