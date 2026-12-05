@@ -1,7 +1,7 @@
 // Checks for docs/atlas/lib.js, the page's pure helpers.  Run: node tests/test_atlas_lib.mjs
 // Projection references are from pyproj 3 (EPSG:32605; +proj=aeqd +R=6371008.8 centred on the event).
 import assert from "node:assert/strict";
-import { utmFwd, utmInv, aeqd, envelope, normalise, clearFraction } from "../docs/atlas/lib.js";
+import { utmFwd, utmInv, aeqd, envelope, normalise, clearFraction, taper } from "../docs/atlas/lib.js";
 
 const UTM = [[-151.1904, 63.1455, 591195.392, 7003085.543], [-151.48805557, 63.28000001, 575844.175, 7017680.534],
   [-150.893, 63.011, 606670.636, 6988562.836], [-147.8053, 64.6453, 747992.63, 7179093.626], [-153.0, 60.0, 500000.0, 6651411.19]];
@@ -38,4 +38,9 @@ const u = normalise(e, [0, 300]);
 assert.equal(u[700], 255); assert.equal(u[0], 26);
 
 assert.equal(clearFraction(Uint8Array.from([0, 4, 4, 9, 11])), 0.75);   // 0 = no data is ignored, 9 = cloud
+// rate and band are checked; the taper runs from exactly 0 to exactly 1
+assert.throws(() => envelope(sine(3), 49.5, [1, 5]), /whole number/);
+assert.throws(() => envelope(sine(3), 2, [1, 5]), /empty/);
+for (const nt of [2, 5, 1000]) { const w = taper(nt); assert.equal(w[0], 0); assert.equal(w[nt - 1], 1); }
+
 console.log("ok - atlas lib: projections, envelopes, normalisation, scene classes");

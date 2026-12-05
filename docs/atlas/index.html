@@ -85,11 +85,12 @@
   [hidden] { display:none !important; }
   @media (max-width:900px) { header.panel { width:auto; right:16px; top:70px; } .controls.panel { display:none; } .timeline.panel { grid-template-columns:1fr; } }
 </style>
+<!-- libraries are vendored (vendor/README.md): no CDN at runtime -->
 <script type="importmap">
 { "imports": {
-  "three": "https://unpkg.com/three@0.169.0/build/three.module.js",
-  "three/addons/": "https://unpkg.com/three@0.169.0/examples/jsm/",
-  "zarrita": "https://esm.sh/zarrita@0.7.7" } }
+  "three": "./vendor/three-0.169.0.module.js",
+  "three/addons/controls/OrbitControls.js": "./vendor/OrbitControls-0.169.0.js",
+  "zarrita": "./vendor/zarrita-0.7.7.js" } }
 </script>
 </head>
 <body>

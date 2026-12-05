@@ -1,0 +1,2 @@
+# Vendored browser libraries for the 3D atlas (see docs/atlas/vendor/README.md)
+docs/atlas/vendor/*.js linguist-vendored=true -diff

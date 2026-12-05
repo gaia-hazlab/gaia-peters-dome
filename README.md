@@ -147,6 +147,9 @@ python -m http.server --directory docs 8000   # then open http://localhost:8000/
 node tests/test_atlas_lib.mjs                  # projections, envelopes, scene classes
 ```
 
+three.js and zarrita are vendored in `docs/atlas/vendor/` (versions, checksums and the build command in
+its README): the page makes no CDN requests for code.
+
 A first visit downloads about 20 MB (2.3 MB of envelopes, 3 MB of DEM, 9 MB of Sentinel-2, 4 MB of
 SHALTOP). Pointed at a plain staged store, it computes envelopes from 32 MB of raw counts instead. `?store=<url>` reads another store of the same layout.
 

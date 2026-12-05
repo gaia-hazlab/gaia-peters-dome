@@ -82,14 +82,25 @@ export function bandpass(x, fs, [f1, f2]) {
  * counts: Int32Array (fill value -2147483648 marks a gap); fs: Hz; band: [f1, f2] Hz.
  * Returns Float32Array of length floor(counts.length / fs): bin k covers [k, k+1) s from the first sample.
  */
+/** Half-cosine ramp of nt samples: 0 at the trace edge, exactly 1 at its inner end. */
+export function taper(nt) { return Float64Array.from({ length: nt }, (_, i) => 0.5 - 0.5 * Math.cos(Math.PI * i / (nt - 1))); }
+
+/** Throws unless fs is a whole number of samples per second and the band survives capping at 0.45 fs. */
+export function checkRateAndBand(fs, [f1, f2]) {
+  if (!(fs > 0) || Math.abs(fs - Math.round(fs)) > 1e-9) throw new RangeError(`fs = ${fs} Hz is not a whole number of samples per second`);
+  const hi = Math.min(f2, 0.45 * fs);
+  if (!(f1 > 0 && f1 < hi)) throw new RangeError(`band ${f1}-${f2} Hz is empty at fs = ${fs} Hz (upper edge capped at ${0.45 * fs} Hz)`);
+}
+
 export function envelope(counts, fs, band) {
+  checkRateAndBand(fs, band);
   const n = counts.length; let s = 0, m = 0;
   for (let i = 0; i < n; i++) if (counts[i] !== -2147483648) { s += counts[i]; m++; }
   const mean = m ? s / m : 0, x = new Float64Array(n);
   for (let i = 0; i < n; i++) x[i] = counts[i] === -2147483648 ? 0 : counts[i] - mean;
   // cosine taper over the first and last TAPER_S seconds, so the filter does not ring at the window edges
   const nt = Math.min(Math.round(TAPER_S * fs), n >> 2);
-  for (let i = 0; i < nt; i++) { const w = 0.5 - 0.5 * Math.cos(Math.PI * i / nt); x[i] *= w; x[n - 1 - i] *= w; }
+  if (nt > 1) { const w = taper(nt); for (let i = 0; i < nt; i++) { x[i] *= w[i]; x[n - 1 - i] *= w[i]; } }
   const y = bandpass(x, fs, band), step = Math.round(fs), nb = Math.floor(n / step), e = new Float32Array(nb);
   for (let k = 0; k < nb; k++) { let ss = 0; for (let i = k * step; i < (k + 1) * step; i++) ss += y[i] * y[i];
     e[k] = Math.sqrt(2 * ss / step); }
