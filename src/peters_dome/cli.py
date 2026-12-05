@@ -7,11 +7,12 @@ import logging
 import cyclopts
 from gaia_cli.cli import configure_logging
 
+from . import convert
 from .context import stage_geology, stage_glacier, stage_soil
 from .imagery import stage_dem, stage_optical, stage_sar
 from .met import stage_era5, stage_profile, stage_synoptic
 from .release import stage_release
-from .waveforms import stage_infrasound, stage_seismic
+from .waveforms import stage_infrasound, stage_seismic, stage_seismic_continuous
 
 app = cyclopts.App(help="Peters Dome (Denali, 2023-09-14) landslide data container.")
 stage_app = cyclopts.App(name="stage", help="Stage one dataset into its group of the container store.")
@@ -19,6 +20,7 @@ app.command(stage_app)
 
 for fn, name in [
     (stage_seismic, "seismic"),
+    (stage_seismic_continuous, "seismic-continuous"),
     (stage_infrasound, "infrasound"),
     (stage_sar, "sar"),
     (stage_optical, "optical"),
@@ -32,6 +34,11 @@ for fn, name in [
     (stage_release, "release"),
 ]:
     stage_app.command(fn, name=name)
+
+convert_app = cyclopts.App(name="convert", help="Curated store for the 3D atlas: the gaia-cli staged store + release and envelope groups.")
+app.command(convert_app)
+convert_app.command(convert.fetch, name="fetch")
+convert_app.command(convert.run, name="run")
 
 
 def main():

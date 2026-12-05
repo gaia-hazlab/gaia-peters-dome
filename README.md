@@ -59,6 +59,7 @@ Each file holds one polygon (gaia-cli uses the first geometry), CRS84.
 |---|---|---|---|---|
 | `seismic` | `stations/seismic` | FDSN, EarthScope DMC; HH?/BH? within 250 km | velocity m/s, (geometry, component, time), 20 Hz common time grid | 01:50–02:30 UTC |
 | `seismic --units DISP --sampling-rate 1 -g stations/seismic_lp` | `stations/seismic_lp` | BH? within 400 km | displacement m, 1 Hz | same |
+| `seismic-continuous` | `stations/seismic_continuous` | FDSN, EarthScope DMC; BH? at AK.KTH, AK.CAST, AK.PPLA (47-58 km) | velocity m/s, float32, (geometry, component, time), 20 Hz, 1-h time chunks; written one UTC day at a time (`--dry-run` prints the size, `--resume` fills missing days) | 2023-08-01 → 09-14 02:10 UTC |
 | `infrasound` | `stations/infrasound` | BDF/HDF within 400 km (AK, AV arrays, IMS I53US at ~252 km) | pressure Pa, (geometry, time), 20 Hz | 01:50–03:00 UTC |
 | `sar` | `rasters/sar/sentinel1_rtc` | Sentinel-1 RTC, Planetary Computer | γ⁰ VV/VH linear, EPSG:32605 10 m, orbit metadata per time | 2023-08-01 → 10-31 |
 | `optical --sensor sentinel2` | `rasters/optical/sentinel2` | S2 L2A C1, Earth Search | reflectance 0–1 + SCL, EPSG:32605 10 m | same |
@@ -95,7 +96,7 @@ resume). `STORE=s3://bucket/peters_dome.zarr pixi run stage-all` writes to S3 or
 
 ```
 /                       event metadata (attrs)
-stations/  seismic, seismic_lp, infrasound, synoptic
+stations/  seismic, seismic_lp, seismic_continuous, infrasound, synoptic
 rasters/   sar/sentinel1_rtc  optical/{sentinel2,landsat}
            topography/{copdem,arcticdem_mosaic,arcticdem_strips,setsm_post_event}
            glacier/itslive_velocity  soil/soilgrids  met/{era5,era5_land}
@@ -122,6 +123,44 @@ Sentinel-2 bands and NDSI. Plus elevations (COP-30, ArcticDEM mosaic, post-event
 and their difference, ITS_LIVE speed, RGI glacier mask, landslide source/footprint mask,
 SHALTOP maximum thickness and speed, rasterized geology units (code table in attrs), and
 SoilGrids properties with a `depth` dimension.
+
+## Convert: the curated store
+
+gaia-cli only retrieves; its `stage-event` workflow staged `examples/peters-dome.yaml` to Kopah. The
+event-specific step after it lives here (gaia-hazlab/gaia-cli#88, #89), in `src/peters_dome/convert.py`
+and walked through in `notebooks/convert.ipynb`:
+
+```bash
+pixi run convert-fetch   # copy the staged store (586 MB, anonymous) to data/peters_dome_curated.zarr
+pixi run convert         # append the USGS release groups and 1 s envelopes, reconsolidate
+```
+
+| Group added | Size | From |
+|---|---|---|
+| `model/force_published`, `model/shaltop`, `rasters/topography/setsm_post_event`, `vectors/landslide_outlines` | 36 MB | USGS release doi:10.5066/P13WIS6X, unmodified (`release.py`) |
+| `waveforms/seismic/envelope_1-5hz` (144 channels), `waveforms/infrasound/envelope_0.5-5hz` (74) | 2.3 MB | the staged counts: 4th-order Butterworth band-pass, zero phase, 1 s RMS × √2, in m/s and Pa |
+
+The root attributes gain the event facts from `config/event.yml`, so a viewer needs only the store.
+The 3D atlas (gaia-hazlab/gaia-peters-dome#6) reads these groups when they are present.
+
+## Hugging Face release
+
+Published as [gaia-hazlab/peters-dome](https://huggingface.co/datasets/gaia-hazlab/peters-dome),
+in the [GAIA HazLab datasets](https://huggingface.co/gaia-hazlab) collection. Sources, licences and
+attributions per group live in [config/release.yml](config/release.yml); a staged group without an
+entry there stops the release (Synoptic has none on purpose: its terms were not reviewed).
+
+```bash
+pixi run check                       # store passes the gaia-cli conventions
+pixi run release-metadata            # release/: dataset card, Croissant 1.1 + GeoCroissant, sha256 manifest
+uv run scripts/hf_publish.py         # dry run: manifest matches the store, metadata built from a clean commit
+uv run scripts/hf_publish.py --yes   # upload, tag the version, add to the collection
+```
+
+Bump `version` in `config/release.yml` for every new upload; the publish script refuses to move a tag.
+`store` and `store_name` there choose what is published: v1.0 is this repository's own store
+(`peters_dome.zarr/`), v2.0 the curated store (`peters_dome_curated.zarr/`, see Convert above). Each
+version's folder stays in the repository; pin `revision="v1.0"` or `"v2.0"` for an exact release.
 
 ## 3D atlas (prototype)
 
