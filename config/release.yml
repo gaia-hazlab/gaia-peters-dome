@@ -68,7 +68,7 @@ sources:
     checked: "gaia-cli group attrs (networks AK, AT, AV; licence note pointing to fdsn.org/networks), 2026-12-05; network DOIs as for stations/seismic"
   waveforms/infrasound:
     source: "FDSN BDF/HDF via EarthScope DMC, networks AK, AV, IM (IMS I53US elements I53H1-H8), raw counts, staged by gaia-cli"
-    license: "open (FDSN); IM channels carry no restriction flag at EarthScope; IMS terms to be confirmed by M. West"
+    license: "open (FDSN); republishing the IM (IMS I53US) channels is fine per M. West (Alaska Earthquake Center), 2026-12-05"
     attribution: "doi:10.7914/SN/AK; doi:10.7914/SN/AV; International Miscellaneous Stations, doi:10.7914/vefq-vh75"
     checked: "gaia-cli group attrs (networks AK, AV, IM), 2026-12-05; restriction flags as for stations/infrasound"
   waveforms/seismic/envelope_1-5hz:
@@ -120,7 +120,7 @@ sources:
     checked: "EarthScope fdsnws/station, 2026-10-30"
   stations/infrasound:
     source: "FDSN BDF/HDF via EarthScope DMC, networks AK, AV, IM (IMS I53US elements I53H1-H8)"
-    license: "open (FDSN); IM channels carry no restriction flag at EarthScope; IMS terms to be confirmed by M. West"
+    license: "open (FDSN); republishing the IM (IMS I53US) channels is fine per M. West (Alaska Earthquake Center), 2026-12-05"
     attribution: "doi:10.7914/SN/AK; doi:10.7914/SN/AV; International Miscellaneous Stations, doi:10.7914/vefq-vh75"
     checked: "EarthScope fdsnws/station channel restrictedStatus for IM.I53H*, 2026-10-30"
   rasters/sar/sentinel1_rtc:
