@@ -125,10 +125,10 @@ SoilGrids properties with a `depth` dimension.
 
 ## 3D atlas (prototype)
 
-`docs/atlas/index.html`, served by Pages at `/atlas/`, reads the gaia-cli store staged by
-gaia-cli's `stage-event` workflow from `examples/peters-dome.yaml`
-(`s3.kopah.uw.edu/gaia-scratch/gaia-cli/github-workflows/peters-dome/peters-dome.zarr`) in the
-browser with zarrita.js. Nothing is baked into this repository:
+`docs/atlas/index.html`, served by Pages at `/atlas/`, reads the curated store, version 2.0 of the
+Hugging Face dataset [gaia-hazlab/peters-dome](https://huggingface.co/datasets/gaia-hazlab/peters-dome)
+(`peters_dome_curated.zarr`: the gaia-cli staged store plus the Convert groups), in the browser with
+zarrita.js. Nothing is baked into this repository:
 
 | Atlas layer | gaia-cli group | Done in the browser |
 |---|---|---|
@@ -147,8 +147,8 @@ python -m http.server --directory docs 8000   # then open http://localhost:8000/
 node tests/test_atlas_lib.mjs                  # projections, envelopes, scene classes
 ```
 
-A first visit downloads about 45 MB from Kopah (32 MB of raw counts for the envelopes, 3 MB of
-DEM, 9 MB of Sentinel-2). `?store=<url>` reads another store of the same layout.
+A first visit downloads about 20 MB (2.3 MB of envelopes, 3 MB of DEM, 9 MB of Sentinel-2, 4 MB of
+SHALTOP). Pointed at a plain staged store, it computes envelopes from 32 MB of raw counts instead. `?store=<url>` reads another store of the same layout.
 
 ## Design choices that depart from gaia-cli defaults
 

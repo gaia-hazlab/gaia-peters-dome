@@ -107,7 +107,7 @@
   <div class="refs">
     Toney et al. (2026), <a id="paper" target="_blank" rel="noopener">JGR Earth Surface</a> ·
     USGS release <a id="release" target="_blank" rel="noopener">doi</a><br>
-    Data: <a id="storeLink" target="_blank" rel="noopener">gaia-cli store</a> (<a id="viewerLink" target="_blank" rel="noopener">zarr-viewer</a>) ·
+    Data: <a id="storeLink" target="_blank" rel="noopener">Zarr store</a> (<a id="viewerLink" target="_blank" rel="noopener">zarr-viewer</a>) ·
     <a href="../">event report</a><br>
     <span class="mono" id="prov" style="color:var(--t3)"></span>
   </div>
@@ -168,10 +168,11 @@ import { utmFwd, utmInv, aeqd, envelope, normalise, clearFraction } from "./lib.
 // ---- The data: one Zarr store. A curated store (gaia-peters-dome `convert`: the gaia-cli staged store plus
 // the USGS release groups, 1 s envelopes and event facts) is all the page needs. A plain staged store also
 // works: the page then reads release/ (SHALTOP, force, outlines) and computes envelopes from raw counts.
-// The store staged by gaia-cli's stage-event workflow from examples/peters-dome.yaml (2026-12-02). Scratch
-// bucket while this is a prototype; ?store=<url> reads another copy of the same layout.
+// The curated store, version 2.0 of the Hugging Face dataset gaia-hazlab/peters-dome (pinned by tag, so the
+// page never changes under a reader). ?store=<url> reads another copy, such as the plain gaia-cli staged store
+// https://s3.kopah.uw.edu/gaia-scratch/gaia-cli/github-workflows/peters-dome/peters-dome.zarr
 const STORE = new URLSearchParams(location.search).get("store")
-  || "https://s3.kopah.uw.edu/gaia-scratch/gaia-cli/github-workflows/peters-dome/peters-dome.zarr";
+  || "https://huggingface.co/datasets/gaia-hazlab/peters-dome/resolve/v2.0/peters_dome_curated.zarr";
 const BAND = { seismic: [1, 5], infrasound: [0.5, 5] };
 const NOISE_S = [-900, -600];                                     // pre-event noise window, s after origin (before the -475 s precursor)
 const RANGE = { network: [-120, 1500], event: [-120, 300] };      // timeline window per view, s after origin
@@ -251,7 +252,8 @@ $("stats").innerHTML = [
 ].map(([b, s]) => `<div><b>${b}</b><span>${s}</span></div>`).join("");
 $("paper").href = "https://doi.org/" + rel.paper_doi;
 $("release").href = "https://doi.org/" + rel.data_release_doi; $("release").textContent = rel.data_release_doi;
-$("storeLink").href = STORE.replace(/\.zarr$/, ".json");
+// a Hugging Face store links its dataset page at the same tag; a Kopah store its STAC item
+$("storeLink").href = /huggingface\.co\/datasets\//.test(STORE) ? STORE.replace(/\/resolve\/([^/]+)\/.*$/, "/tree/$1") : STORE.replace(/\.zarr$/, ".json");
 $("viewerLink").href = "https://source-cooperative.github.io/zarr-viewer/?" + new URLSearchParams({ url: STORE, min_zoom: "0",
   lng: origin.longitude, lat: origin.latitude, zoom: "10.5", var: "rasters/sentinel2/red", panel: "open", basemap: "satellite" });
 $("prov").textContent = `store staged ${(rootAttrs.created || "").slice(0, 10)} by gaia-cli @ ${(rootAttrs["gaia:cli-version"] || "?").slice(0, 7)}`
