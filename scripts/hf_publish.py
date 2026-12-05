@@ -2,11 +2,12 @@
 # requires-python = ">=3.11"
 # dependencies = ["huggingface_hub>=1.0,<2", "pyyaml"]  # 2.x removed upload_large_folder
 # ///
-"""Publish data/peters_dome.zarr and release/ to the Hugging Face repo in config/release.yml.
+"""Publish the store named in config/release.yml (`store`) and release/ to its Hugging Face repo.
 
 Run scripts/hf_metadata.py first. Steps, each idempotent:
 1. create the dataset repo (public) if missing;
-2. upload data/peters_dome.zarr as peters_dome.zarr/ with the resumable large-folder uploader;
+2. upload the store as <store_name>/ with the resumable large-folder uploader (other folders
+   in the repository, such as earlier versions' stores, are left as they are);
 3. upload release/{README.md, croissant.json, manifest.json};
 4. tag the resulting commit with the version (refuses to move an existing tag);
 5. add the dataset to the gaia-hazlab collection named in the config (created if missing).
@@ -35,7 +36,8 @@ from huggingface_hub import (
 )
 
 ROOT = Path(__file__).resolve().parents[1]
-STORE = ROOT / "data" / "peters_dome.zarr"
+CFG = yaml.safe_load((ROOT / "config/release.yml").read_text())
+STORE = ROOT / CFG["store"]
 RELEASE = ROOT / "release"
 
 
@@ -63,8 +65,10 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--yes", action="store_true", help="publish (default: dry run)")
     a = ap.parse_args()
-    cfg = yaml.safe_load((ROOT / "config/release.yml").read_text())
+    cfg = CFG
     repo, version = cfg["hf_repo"], cfg["version"]
+    if STORE.name != cfg["store_name"]:
+        sys.exit(f"{STORE} is not named {cfg['store_name']}")
     m = check_manifest()
     total = sum(f["bytes"] for f in m["files"])
     print(f"{repo} {version}: {len(m['files'])} files, {total / 1e6:,.1f} MB, built from {m['provenance']['commit']}")
@@ -79,7 +83,7 @@ def main():
         sys.exit(f"tag {version} already exists on {repo}; bump version in config/release.yml")
 
     api.upload_large_folder(repo_id=repo, repo_type="dataset", folder_path=str(STORE.parent),
-                            allow_patterns=["peters_dome.zarr/**"])
+                            allow_patterns=[f"{cfg['store_name']}/**"])
     info = api.upload_folder(repo_id=repo, repo_type="dataset", folder_path=str(RELEASE),
                              allow_patterns=["README.md", "croissant.json", "manifest.json"],
                              commit_message=f"{version}: card, Croissant/GeoCroissant, manifest ({m['provenance']['commit']})")
