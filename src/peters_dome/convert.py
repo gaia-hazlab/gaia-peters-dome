@@ -59,20 +59,34 @@ def envelope_group(kind: str) -> str:
     return f"waveforms/{kind}/envelope_{lo:g}-{hi:g}hz"
 
 
+def taper(nt: int) -> np.ndarray:
+    """Half-cosine ramp of nt samples: 0 at the trace edge, exactly 1 at its inner end."""
+    return 0.5 - 0.5 * np.cos(np.pi * np.arange(nt) / (nt - 1))
+
+
 def envelope(x: np.ndarray, fs: float, band: tuple[float, float], taper_s: float = TAPER_S) -> np.ndarray:
     """Envelope of one trace at 1 sample/s. NaN samples are gaps (filled with the mean before filtering).
-    Returns float32 of length floor(len(x) / fs); bin k covers [k, k+1) s from the first sample."""
+    Returns float32 of length floor(len(x) / fs); bin k covers [k, k+1) s from the first sample.
+
+    fs must be a whole number of samples per second (gaia-cli names rate groups by it: 20hz, 40hz, ...), so
+    every 1 s bin holds the same samples; the band's upper edge is capped at 0.45 fs and must stay above
+    its lower edge. Either violation raises ValueError rather than binning or filtering wrongly."""
+    if fs <= 0 or abs(fs - round(fs)) > 1e-9:
+        raise ValueError(f"fs = {fs} Hz is not a whole number of samples per second")
+    lo, hi = band[0], min(band[1], 0.45 * fs)
+    if not 0 < lo < hi:
+        raise ValueError(f"band {band} Hz is empty at fs = {fs} Hz (upper edge capped at {0.45 * fs:g} Hz)")
     x = np.asarray(x, dtype="float64").copy()
     good = np.isfinite(x)
     x = np.where(good, x - (x[good].mean() if good.any() else 0.0), 0.0)
     nt = min(round(taper_s * fs), x.size // 4)
-    if nt:
-        w = 0.5 - 0.5 * np.cos(np.pi * np.arange(nt) / nt)
+    if nt > 1:
+        w = taper(nt)
         x[:nt] *= w
         x[x.size - nt:] *= w[::-1]
-    sos = butter(4, [band[0], min(band[1], 0.45 * fs)], btype="bandpass", fs=fs, output="sos")
+    sos = butter(4, [lo, hi], btype="bandpass", fs=fs, output="sos")
     y = sosfiltfilt(sos, x)
-    step = round(fs)
+    step = int(fs)                                  # validated above: a whole number
     nb = y.size // step
     e = np.sqrt(2 * np.mean(y[: nb * step].reshape(nb, step) ** 2, axis=1)).astype("float32")
     edge = int(np.ceil(taper_s))

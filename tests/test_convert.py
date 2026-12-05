@@ -1,6 +1,7 @@
 """Offline checks for peters_dome.convert: the envelope of one trace, and the group names the atlas reads."""
 
 import numpy as np
+import pytest
 
 from peters_dome import convert
 
@@ -43,3 +44,19 @@ def test_offset_does_not_leak():
 def test_group_names():
     assert convert.envelope_group("seismic") == "waveforms/seismic/envelope_1-5hz"
     assert convert.envelope_group("infrasound") == "waveforms/infrasound/envelope_0.5-5hz"
+
+
+def test_non_integer_rate_is_refused():
+    with pytest.raises(ValueError, match="whole number"):
+        convert.envelope(sine(3.0), 49.5, (1.0, 5.0))
+
+
+def test_empty_band_is_refused():
+    with pytest.raises(ValueError, match="empty"):
+        convert.envelope(sine(3.0), 2.0, (1.0, 5.0))          # upper edge capped at 0.9 Hz, below 1 Hz
+
+
+def test_taper_runs_from_zero_to_one():
+    for nt in (2, 5, 1000):
+        w = convert.taper(nt)
+        assert w[0] == 0 and w[-1] == 1 and np.all(np.diff(w) > 0)
