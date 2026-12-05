@@ -19,8 +19,8 @@ creators:
 intro: >-
   v2.0 adds `peters_dome_curated.zarr`: the store that gaia-cli's `stage-event` workflow staged from
   `examples/peters-dome.yaml` (gaia-cli `3b36230`, 2026-12-02), with the USGS data release and 1 s
-  waveform envelopes appended by `peters-dome convert`. The 3D atlas
-  (https://gaia-hazlab.github.io/gaia-peters-dome/atlas/) reads it in the browser. `peters_dome.zarr`,
+  waveform envelopes appended by `peters-dome convert`. It is the store the 3D atlas reads in the
+  browser (gaia-hazlab/gaia-peters-dome pull request 6, in review). `peters_dome.zarr`,
   the v1.0 store in this repository's own layout, stays here unchanged; pin `revision="v1.0"` to get
   exactly that release.
 example_group: waveforms/seismic/envelope_1-5hz
