@@ -162,6 +162,36 @@ Bump `version` in `config/release.yml` for every new upload; the publish script 
 (`peters_dome.zarr/`), v2.0 the curated store (`peters_dome_curated.zarr/`, see Convert above). Each
 version's folder stays in the repository; pin `revision="v1.0"` or `"v2.0"` for an exact release.
 
+## 3D atlas (prototype)
+
+`docs/atlas/index.html`, served by Pages at `/atlas/`, reads the curated store, version 2.0 of the
+Hugging Face dataset [gaia-hazlab/peters-dome](https://huggingface.co/datasets/gaia-hazlab/peters-dome)
+(`peters_dome_curated.zarr`: the gaia-cli staged store plus the Convert groups), in the browser with
+zarrita.js. Nothing is baked into this repository:
+
+| Atlas layer | gaia-cli group | Done in the browser |
+|---|---|---|
+| Station network, record sections | `waveforms/{seismic,infrasound}/{channels,sites,<rate>hz}` | one Z channel per seismic site, one channel per infrasound station; band-pass (1-5 Hz, 0.5-5 Hz), 1 s envelope, per-trace scale (`docs/atlas/lib.js`) |
+| Terrain mesh, hillshade | `dem/cop30` | mesh every ~60 m, hillshade |
+| Before/after drapes | `rasters/sentinel2` | clearest pass per window by `scl`, true colour |
+| Regional relief | none | AWS Terrain Tiles, fetched by the page |
+
+SHALTOP frames, the force-time function and the landslide outlines are published results that
+gaia-cli does not stage. A curated store (`peters-dome convert`: the staged store plus these groups and
+1 s envelopes) holds them, and the page reads them from it when present; with a plain staged store it
+falls back to `docs/atlas/release/` (170 KB) and computes the envelopes from raw counts.
+
+```bash
+python -m http.server --directory docs 8000   # then open http://localhost:8000/atlas/
+node tests/test_atlas_lib.mjs                  # projections, envelopes, scene classes
+```
+
+three.js and zarrita are vendored in `docs/atlas/vendor/` (versions, checksums and the build command in
+its README): the page makes no CDN requests for code.
+
+A first visit downloads about 20 MB (2.3 MB of envelopes, 3 MB of DEM, 9 MB of Sentinel-2, 4 MB of
+SHALTOP). Pointed at a plain staged store, it computes envelopes from 32 MB of raw counts instead. `?store=<url>` reads another store of the same layout.
+
 ## Design choices that depart from gaia-cli defaults
 
 - Groups are written one dataset at a time into the existing store (`common.write_group`,
