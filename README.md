@@ -137,8 +137,10 @@ browser with zarrita.js. Nothing is baked into this repository:
 | Before/after drapes | `rasters/sentinel2` | clearest pass per window by `scl`, true colour |
 | Regional relief | none | AWS Terrain Tiles, fetched by the page |
 
-SHALTOP frames, the force-time function and the landslide outlines are published results with
-no gaia-cli dataset yet. They sit in `docs/atlas/release/` (170 KB) until one exists.
+SHALTOP frames, the force-time function and the landslide outlines are published results that
+gaia-cli does not stage. A curated store (`peters-dome convert`: the staged store plus these groups and
+1 s envelopes) holds them, and the page reads them from it when present; with a plain staged store it
+falls back to `docs/atlas/release/` (170 KB) and computes the envelopes from raw counts.
 
 ```bash
 python -m http.server --directory docs 8000   # then open http://localhost:8000/atlas/

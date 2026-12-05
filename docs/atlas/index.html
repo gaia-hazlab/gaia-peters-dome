@@ -139,7 +139,7 @@
   <div><h4>Overlays</h4>
     <label class="chk"><input type="checkbox" id="ol" checked> Landslide outlines (source, total)</label>
     <label class="chk"><input type="checkbox" id="flow" checked> SHALTOP flow (run 0520)</label>
-    <div class="note">Outlines, flow and force: USGS data release, not yet in gaia-cli.</div>
+    <div class="note" id="relNote">Outlines, flow and force: USGS data release, not staged by gaia-cli.</div>
   </div>
   <div class="row">Vertical ×<input type="range" id="vex" min="1" max="2.5" step="0.1" value="1.3"><span class="mono" id="vexv">1.3</span></div>
   <button class="btn" id="goNetwork" style="text-align:center">← Back to the sensor network</button>
@@ -165,8 +165,9 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import * as zarr from "zarrita";
 import { utmFwd, utmInv, aeqd, envelope, normalise, clearFraction } from "./lib.js";
 
-// ---- The data: one gaia-cli store (everything measured) and one small bundle of published results
-// (release/: SHALTOP, force, outlines from the USGS data release, until gaia-cli has a dataset for them).
+// ---- The data: one Zarr store. A curated store (gaia-peters-dome `convert`: the gaia-cli staged store plus
+// the USGS release groups, 1 s envelopes and event facts) is all the page needs. A plain staged store also
+// works: the page then reads release/ (SHALTOP, force, outlines) and computes envelopes from raw counts.
 // The store staged by gaia-cli's stage-event workflow from examples/peters-dome.yaml (2026-12-02). Scratch
 // bucket while this is a prototype; ?store=<url> reads another copy of the same layout.
 const STORE = new URLSearchParams(location.search).get("store")
@@ -178,13 +179,39 @@ const ZREF = 1500;                                                // m; scene he
 const $ = id => document.getElementById(id);
 const status = msg => { $("status").hidden = !msg; $("status").textContent = msg || ""; };
 
-const rel = await (await fetch("release/release.json")).json();
-const root = zarr.root(await zarr.withConsolidatedMetadata(new zarr.FetchStore(STORE), { format: "v3" }));
+const zstore = await zarr.withConsolidatedMetadata(new zarr.FetchStore(STORE), { format: "v3" });
+const root = zarr.root(zstore), PATHS = new Set(zstore.contents().map(c => c.path)), has = p => PATHS.has("/" + p);
 const arr = p => zarr.open(root.resolve(p), { kind: "array" });
 const get = async (p, sel) => (await zarr.get(await arr(p), sel)).data;
 const rootAttrs = (await zarr.open(root, { kind: "group" })).attrs;
-const EV = rel.event, SH = rel.shaltop, force = rel.force, outlines = rel.outlines;
-const T0 = Date.parse(EV.origin_time_utc);
+// CF time coordinates ("<unit> since <date>") to epoch seconds
+const UNIT_S = { milliseconds: 1e-3, seconds: 1, minutes: 60, hours: 3600, days: 86400 };
+async function epochSeconds(p) {
+  const a = await arr(p), [u, since] = a.attrs.units.split(" since ");
+  const base = Date.parse(since.trim().replace(" ", "T").replace(/(\.\d{3})\d+/, "$1") + "Z") / 1000;
+  return Float64Array.from((await zarr.get(a)).data, v => base + Number(v) * UNIT_S[u]);
+}
+const CURATED = ["model/shaltop", "model/force_published", "vectors/landslide_outlines"].every(has) && "event_origin_time_utc" in rootAttrs;
+const EV = CURATED ? Object.fromEntries(Object.entries(rootAttrs).filter(([k]) => k.startsWith("event_")).map(([k, v]) => [k.slice(6), v])) : null;
+// the release groups of a curated store, in the shapes the page draws (the same as release/release.json)
+async function releaseFromStore() {
+  const T0s = Date.parse(EV.origin_time_utc) / 1000, F = "model/force_published", S = "model/shaltop", O = "vectors/landslide_outlines";
+  const fa = await zarr.get(await arr(`${F}/force`)), [, nb, nt] = fa.shape, comps = await get(`${F}/component`), bounds = await get(`${F}/bound`);
+  const force = { t_rel_s: Array.from(await epochSeconds(`${F}/time`), t => t - T0s), components: {} };
+  Array.from(comps).forEach((c, i) => { force.components[c] = {};
+    Array.from(bounds).forEach((b, j) => { force.components[c][b] = Array.from(fa.data.subarray((i * nb + j) * nt, (i * nb + j + 1) * nt)); }); });
+  const th = await zarr.get(await arr(`${S}/vertical_thickness`)), [nF, ny, nx] = th.shape, xs = await get(`${S}/x`), ys = await get(`${S}/y`);
+  const data = [...Array(nF)].map((_, k) => Float32Array.from(th.data.subarray(k * nx * ny, (k + 1) * nx * ny), v => Number.isNaN(v) ? 0 : v));
+  const shaltop = { frames: nF, nx, ny, x0: xs[0], y0: ys[0], dx: xs[1] - xs[0], dy: ys[1] - ys[0], data,
+    t_rel_s: Array.from(await epochSeconds(`${S}/time`), t => t - T0s) };
+  const [names, count, lon, lat, area] = await Promise.all(["name", "node_count", "x", "y", "area_m2"].map(c => get(`${O}/${c}`)));
+  let k = 0; const outlines = Array.from(names, (n, i) => { const utm = [];                // CF geometry: lon/lat nodes, node_count per polygon
+    for (let j = 0; j < count[i]; j++, k++) utm.push(utmFwd(lon[k], lat[k])); return { name: String(n), area_km2: area[i] / 1e6, utm }; });
+  return { force, shaltop, outlines, paper_doi: rootAttrs.paper_doi, data_release_doi: rootAttrs.data_release_doi };
+}
+const rel = CURATED ? await releaseFromStore() : await (await fetch("release/release.json")).json();
+const EVT = EV || rel.event, SH = rel.shaltop, force = rel.force, outlines = rel.outlines;
+const T0 = Date.parse(EVT.origin_time_utc);
 let mode = "network", T_MIN = RANGE.network[0], T_MAX = RANGE.network[1];
 
 // ---- stations: one vertical channel per seismic site, one pressure channel per infrasound station,
@@ -205,7 +232,7 @@ async function stationList(kind) {
   }
   return out.sort((a, b) => a.dist_km - b.dist_km);
 }
-const origin = (await zarr.open(root.resolve("waveforms/seismic"), { kind: "group" })).attrs["gaia:origin"] || EV;
+const origin = (await zarr.open(root.resolve("waveforms/seismic"), { kind: "group" })).attrs["gaia:origin"] || EVT;
 const AEQD = aeqd(origin.longitude, origin.latitude);
 const stations = { seismic: await stationList("seismic"), infrasound: await stationList("infrasound") };
 
@@ -215,19 +242,21 @@ const LEDE = { network: "Denali National Park and Preserve, Alaska. Start with t
   event: "Copernicus terrain and Sentinel-2 passes from the gaia-cli store, with the published SHALTOP flow; scrub the timeline to move the flow, the force and the seismic envelopes together." };
 const nS = stations.seismic.length, nI = stations.infrasound.length, dMax = Math.max(stations.seismic.at(-1).dist_km, stations.infrasound.at(-1).dist_km);
 $("stats").innerHTML = [
-  [new Date(T0).toISOString().slice(0, 10), "origin " + EV.origin_time_utc.slice(11, 19) + " UTC"],
-  [(Number(EV.volume_m3) / 1e6).toFixed(1) + " × 10⁶ m³", "volume"],
+  [new Date(T0).toISOString().slice(0, 10), "origin " + EVT.origin_time_utc.slice(11, 19) + " UTC"],
+  [(Number(EVT.volume_m3) / 1e6).toFixed(1) + " × 10⁶ m³", "volume"],
   [outlines.find(o => o.name === "total").area_km2.toFixed(2) + " km²", "total footprint"],
-  ["> " + EV.peak_speed_m_s + " m/s", "peak speed"],
+  ["> " + EVT.peak_speed_m_s + " m/s", "peak speed"],
   [nS + " / " + nI, "seismic / infrasound"],
-  [Math.round((Date.parse(EV.precursor_time_utc) - T0) / 1000) + " s", "precursor (ComCat)"],
+  [Math.round((Date.parse(EVT.precursor_time_utc) - T0) / 1000) + " s", "precursor (ComCat)"],
 ].map(([b, s]) => `<div><b>${b}</b><span>${s}</span></div>`).join("");
 $("paper").href = "https://doi.org/" + rel.paper_doi;
 $("release").href = "https://doi.org/" + rel.data_release_doi; $("release").textContent = rel.data_release_doi;
 $("storeLink").href = STORE.replace(/\.zarr$/, ".json");
 $("viewerLink").href = "https://source-cooperative.github.io/zarr-viewer/?" + new URLSearchParams({ url: STORE, min_zoom: "0",
   lng: origin.longitude, lat: origin.latitude, zoom: "10.5", var: "rasters/sentinel2/red", panel: "open", basemap: "satellite" });
-$("prov").textContent = `store staged ${(rootAttrs.created || "").slice(0, 10)} by gaia-cli @ ${(rootAttrs["gaia:cli-version"] || "?").slice(0, 7)}`;
+$("prov").textContent = `store staged ${(rootAttrs.created || "").slice(0, 10)} by gaia-cli @ ${(rootAttrs["gaia:cli-version"] || "?").slice(0, 7)}`
+  + (CURATED ? `, curated ${String(rootAttrs["gaia-peters-dome:curated"] || "").slice(0, 10)} by gaia-peters-dome` : "");
+if (CURATED) $("relNote").textContent = "Outlines, flow and force: USGS data release, appended to the curated store.";
 $("netSub").textContent = `${nS} seismic, ${nI} infrasound, up to ${Math.round(dMax)} km`;
 $("legSeis").textContent = `Seismometer, ${nS} (Z, ${BAND.seismic.join("-")} Hz)`;
 $("legInfra").textContent = `Infrasound, ${nI} (${BAND.infrasound.join("-")} Hz)`;
@@ -340,7 +369,20 @@ const networkView = () => { const t = new THREE.Vector3(0, R_Y0, 120000);
 // A group chunked one channel per chunk is read row by row; a group stored as one chunk is read once.
 const T_START = Date.parse("2023-09-14T01:50:00Z");                     // the stage file's window start (time units)
 const env = { seismic: null, infrasound: null };
+const ENV_GROUP = { seismic: "waveforms/seismic/envelope_1-5hz", infrasound: "waveforms/infrasound/envelope_0.5-5hz" };
+// a curated store holds the envelopes (physical units, NaN in the tapered seconds): about 1 MB per kind
+async function loadStoredEnvelopes(kind) {
+  const list = stations[kind], G = ENV_GROUP[kind], t = performance.now();
+  const E = await zarr.get(await arr(`${G}/envelope`)), names = await get(`${G}/channel`), tt = await epochSeconds(`${G}/time`);
+  const n = E.shape[1], t0 = tt[0] - T0 / 1000, row = new Map(Array.from(names, (c, r) => [c, r]));
+  const m = { nt: n, t0_rel_s: t0, dt_s: tt[1] - tt[0] }, a = new Uint8Array(list.length * n), noise = NOISE_S.map(s => Math.round(s - t0));
+  env[kind] = { a, m, done: 0, stored: true };
+  list.forEach((s, i) => { const r = row.get(s.channel); if (r === undefined) return;
+    a.set(normalise(Float32Array.from(E.data.subarray(r * n, (r + 1) * n), v => Number.isNaN(v) ? 0 : v), noise), i * n); env[kind].done++; });
+  env[kind].ms = Math.round(performance.now() - t); progress();
+}
 async function loadEnvelopes(kind) {
+  if (has(`${ENV_GROUP[kind]}/envelope`)) return loadStoredEnvelopes(kind);
   const list = stations[kind], byGroup = new Map();
   list.forEach((s, i) => { if (!byGroup.has(s.group)) byGroup.set(s.group, []); byGroup.get(s.group).push(i); });
   // read only up to the end of the network view's timeline (+60 s): an infrasound trace then needs one time chunk, not two
@@ -394,7 +436,7 @@ const fpos = new Float32Array(fnx * fny * 3), fcol = new Float32Array(fnx * fny 
 { const fidx = []; for (let r = 0; r < fny - 1; r++) for (let c = 0; c < fnx - 1; c++) { const k = r * fnx + c; fidx.push(k, k + 1, k + fnx, k + 1, k + fnx + 1, k + fnx); }
   flowGeo.setIndex(fidx); flowGeo.setAttribute("position", new THREE.BufferAttribute(fpos, 3)); flowGeo.setAttribute("color", new THREE.BufferAttribute(fcol, 3)); }
 const flow = new THREE.Mesh(flowGeo, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide })); eventGroup.add(flow);
-const frames = await (async () => { const im = new Image(); im.src = "release/" + SH.file; await im.decode();
+const frames = SH.data || await (async () => { const im = new Image(); im.src = "release/" + SH.file; await im.decode();
   const cv = document.createElement("canvas"); cv.width = im.width; cv.height = im.height;
   const cx = cv.getContext("2d", { willReadFrequently: true }); cx.drawImage(im, 0, 0); const out = [];
   for (let k = 0; k < nF; k++) { const r = Math.floor(k / SH.cols), c = k % SH.cols, d = cx.getImageData(c * fnx, r * fny, fnx, fny).data;
@@ -707,7 +749,7 @@ setRecord(q.get("record") ? q.get("record") === "min" : store.get("pd-atlas-reco
 setHeader(q.get("card") ? q.get("card") === "min" : store.get("pd-atlas-header") === "min");
 $("loading").remove();
 // read-only handle for scripted checks (headless tests); not used by the page itself
-window.atlas = { camera, controls, SENS, evMarker, networkGroup, eventGroup, env, STORE, get s2() { return s2; },
+window.atlas = { camera, controls, SENS, evMarker, networkGroup, eventGroup, env, STORE, CURATED, get s2() { return s2; },
   get selected() { return selected; }, get mode() { return mode; }, get drape() { return drapeNow; } };
 renderer.setAnimationLoop(ts => {
   const dt = last ? (ts - last) / 1000 : 0; last = ts;
