@@ -21,6 +21,10 @@ PUBLISHED = [
     "rasters/met/era5", "rasters/met/era5_land", "vectors/glacier/rgi", "vectors/glacier/glims",
     "vectors/glacier/glathida", "vectors/geology/units", "vectors/geology/contacts_faults",
     "vectors/landslide_outlines", "model/force_published", "model/shaltop", "model/atmosphere_profiles", "datacube",
+    # v2.0: gaia-cli groups and the convert envelopes
+    "waveforms/seismic", "waveforms/seismic/50hz", "waveforms/seismic/channels", "waveforms/infrasound",
+    "waveforms/seismic/envelope_1-5hz", "waveforms/infrasound/envelope_0.5-5hz",
+    "dem/cop30", "rasters/era5", "rasters/sentinel1-rtc", "rasters/sentinel2",
 ]
 
 
@@ -28,6 +32,18 @@ PUBLISHED = [
 def test_every_group_has_terms(group):
     src = source_for(group, CFG["sources"])
     assert all(src.get(k) for k in ("source", "license", "attribution", "checked"))
+
+
+def test_store_name_matches_store():
+    from pathlib import PurePosixPath
+
+    assert PurePosixPath(CFG["store"]).name == CFG["store_name"]
+    assert CFG["store_name"] != "peters_dome.zarr" or CFG["version"] == "v1.0"   # v1.0's folder is never overwritten
+
+
+def test_envelopes_are_derived_not_raw():
+    assert "Derived" in source_for("waveforms/seismic/envelope_1-5hz", CFG["sources"])["source"]
+    assert "raw counts" in source_for("waveforms/seismic/50hz", CFG["sources"])["source"]
 
 
 def test_longest_prefix_wins():

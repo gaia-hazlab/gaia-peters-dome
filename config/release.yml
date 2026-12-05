@@ -1,9 +1,13 @@
-# Hugging Face release of data/peters_dome.zarr. Read by scripts/hf_metadata.py and
+# Hugging Face release. Read by scripts/hf_metadata.py and
 # scripts/hf_publish.py. Every licence below was checked on 2026-10-30 against the source
 # named in `checked`; edit this file, not the generated card.
 
 hf_repo: gaia-hazlab/peters-dome
-version: v1.0
+version: v2.0
+# v2.0 publishes the curated store (`peters-dome convert`); v1.0 published data/peters_dome.zarr as
+# peters_dome.zarr/, which stays in the Hugging Face repository unchanged.
+store: data/peters_dome_curated.zarr
+store_name: peters_dome_curated.zarr
 collection_title: GAIA HazLab datasets
 license: cc-by-4.0          # overall; per-group terms below take precedence
 pretty_name: "Peters Dome 2023 ice-rock avalanche: multimodal event container"
@@ -12,8 +16,93 @@ creators:
   - {name: Marine Denolle, affiliation: University of Washington}
   # add Michael West (Alaska Earthquake Center) and Scott Henderson before minting a DOI
 
+intro: >-
+  v2.0 adds `peters_dome_curated.zarr`: the store that gaia-cli's `stage-event` workflow staged from
+  `examples/peters-dome.yaml` (gaia-cli `3b36230`, 2026-12-02), with the USGS data release and 1 s
+  waveform envelopes appended by `peters-dome convert`. It is the store the 3D atlas reads in the
+  browser (gaia-hazlab/gaia-peters-dome pull request 6, in review). `peters_dome.zarr`,
+  the v1.0 store in this repository's own layout, stays here unchanged; pin `revision="v1.0"` to get
+  exactly that release.
+example_group: waveforms/seismic/envelope_1-5hz
+croissant_description: >-
+  Event store for the Peters Dome ice-rock avalanche (Denali, 2023-09-14): seismic and infrasound counts,
+  Sentinel-1 RTC, Sentinel-2 L2A, ERA5 and the Copernicus 30 m DEM staged with gaia-cli, plus the published
+  force-time function, SHALTOP run, post-event DEM and outlines, and 1 s waveform envelopes, in one Zarr v3
+  store with one group per dataset.
+data_collection: >-
+  Staged with gaia-cli's stage-event workflow (retrieval only, raw counts, native grids), then appended by
+  peters-dome convert: the USGS release unmodified and band-passed 1 s envelopes of every waveform channel.
+data_limitations: >-
+  Waveforms are raw counts (divide by sensitivity); envelopes depend on the stated band and method; SHALTOP
+  time zero assumed; the Copernicus DEM repeats each longitude column above 60 N. See Known gaps in the card.
+licences_checked: >-
+  2026-10-30 for the groups carried over from v1.0, and 2026-12-05 for the gaia-cli groups, against the
+  licence link gaia-cli records on each group
+known_gaps:
+  - "`dem/cop30/elevation` sits on a 1 arc-second grid but repeats each longitude column: above 60 N the
+    Copernicus native longitude spacing is coarser and the OpenTopography VRT serves it at 1 arc-second.
+    Take east-west slopes over two columns."
+  - "`waveforms/*/<rate>hz/counts` are raw digitizer counts, not demeaned or filtered; physical units are
+    counts / `channels/sensitivity`. The per-channel `time_offset` (under 10 ms) is ignored by the envelopes."
+  - "`waveforms/*/envelope_*` are derived products (band, method and units in their attributes); the first
+    and last 20 s are NaN (taper)."
+  - "`model/force_published` and `model/shaltop` are the authors' published results, staged unmodified; no
+    inversion or flow simulation is rerun. SHALTOP time zero is assumed equal to the force-inversion zero time."
+  - "Not in this store, unlike v1.0: ArcticDEM, Landsat, ITS_LIVE, SoilGrids, geology, glacier vectors,
+    atmospheric profiles and the datacube. They remain in `peters_dome.zarr` (v1.0)."
+readiness:
+  - [A1 provenance and rights, 2, "per-group source, licence and attribution above; gaia-cli provenance (command, version, links) on each group; sha256 manifest"]
+  - [A2 physical comparability, 1, "native grids and CRS kept; raw counts with sensitivities; DEM vertical datums differ (EGM2008 vs ellipsoid)"]
+  - [A3 quality and gaps, 1, "known gaps listed; no per-sample quality flags beyond source masks (Sentinel-2 SCL)"]
+  - [A4 structure and metadata, 2, "Zarr v3 with consolidated metadata, CF time, xvec geometries; Croissant 1.1 + GeoCroissant record"]
+  - [B1 diversity, 0, "one event; not a training corpus on its own"]
+  - [B7 independent partitioning, n/a, "no splits; a single-event container"]
+
 # Longest matching prefix wins. `attribution` is the text the source asks users to carry.
 sources:
+  # ---- v2.0: groups staged by gaia-cli (stage-event) and appended by `peters-dome convert`
+  waveforms/seismic:
+    source: "FDSN waveforms via EarthScope DMC, networks AK, AT, AV (HH?/BH?, raw counts), staged by gaia-cli"
+    license: "open (FDSN); cite network DOIs"
+    attribution: "Alaska Earthquake Center, Univ. of Alaska Fairbanks (1987) Alaska Regional Network, doi:10.7914/SN/AK; Alaska Volcano Observatory/USGS (1988), doi:10.7914/SN/AV; NOAA National Tsunami Warning Center (1967), doi:10.7914/SN/AT"
+    checked: "gaia-cli group attrs (networks AK, AT, AV; licence note pointing to fdsn.org/networks), 2026-12-05; network DOIs as for stations/seismic"
+  waveforms/infrasound:
+    source: "FDSN BDF/HDF via EarthScope DMC, networks AK, AV, IM (IMS I53US elements I53H1-H8), raw counts, staged by gaia-cli"
+    license: "open (FDSN); republishing the IM (IMS I53US) channels is fine per M. West (Alaska Earthquake Center), 2026-12-05"
+    attribution: "doi:10.7914/SN/AK; doi:10.7914/SN/AV; International Miscellaneous Stations, doi:10.7914/vefq-vh75"
+    checked: "gaia-cli group attrs (networks AK, AV, IM), 2026-12-05; restriction flags as for stations/infrasound"
+  waveforms/seismic/envelope_1-5hz:
+    source: "Derived by peters-dome convert from waveforms/seismic counts: 1-5 Hz band-pass, 1 s RMS envelope, m/s"
+    license: "CC-BY-4.0 for the derivation; inputs keep the terms of waveforms/seismic"
+    attribution: "as waveforms/seismic"
+    checked: "n/a (derived here)"
+  waveforms/infrasound/envelope_0.5-5hz:
+    source: "Derived by peters-dome convert from waveforms/infrasound counts: 0.5-5 Hz band-pass, 1 s RMS envelope, Pa"
+    license: "CC-BY-4.0 for the derivation; inputs keep the terms of waveforms/infrasound"
+    attribution: "as waveforms/infrasound"
+    checked: "n/a (derived here)"
+  dem/cop30:
+    source: "Copernicus DEM GLO-30 via the OpenTopography VRT, staged by gaia-cli"
+    license: "Copernicus DEM GLO-30 licence (free; redistribution allowed; pass the licence on)"
+    attribution: "produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved. Distributed by OpenTopography, doi:10.5069/G9028PQB"
+    license_url: "https://documentation.dataspace.copernicus.eu/APIs/SentinelHub/Data/DEM/resources/license/License-COPDEM-30.pdf"
+    checked: "gaia-cli group attrs (licence link, sci:doi 10.5069/G9028PQB), 2026-12-05; licence as for rasters/topography/copdem"
+  rasters/era5:
+    source: "ERA5 hourly single levels (ECMWF/C3S) via the Earthmover public Icechunk repository, staged by gaia-cli"
+    license: CC-BY-4.0
+    attribution: "Contains modified Copernicus Climate Change Service information 2023; Hersbach et al. (2020) QJRMS 146, 1999-2049, doi:10.1002/qj.3803"
+    checked: "gaia-cli group attrs (licence link CC BY 4.0, provider ECMWF/C3S), 2026-12-05"
+  rasters/sentinel1-rtc:
+    source: "Sentinel-1 RTC, Microsoft Planetary Computer collection sentinel-1-rtc, staged by gaia-cli"
+    license: CC-BY-4.0
+    attribution: "Contains modified Copernicus Sentinel data 2023, processed by Catalyst/Microsoft Planetary Computer"
+    checked: "gaia-cli group attrs (licence CC-BY-4.0, Planetary Computer collection), 2026-12-05"
+  rasters/sentinel2:
+    source: "Sentinel-2 L2A, Microsoft Planetary Computer collection sentinel-2-l2a, staged by gaia-cli"
+    license: "Copernicus Sentinel data terms (free, full and open)"
+    attribution: "Contains modified Copernicus Sentinel data 2023"
+    checked: "gaia-cli group attrs (licence link: Copernicus Sentinel data terms), 2026-12-05"
+  # ---- v1.0 groups (peters_dome.zarr); the release groups below are also in v2.0
   stations/seismic:
     source: "FDSN waveforms via EarthScope DMC, networks AK, AV, AT (HH?/BH?, response removed)"
     license: "open (FDSN); cite network DOIs"
@@ -31,7 +120,7 @@ sources:
     checked: "EarthScope fdsnws/station, 2026-10-30"
   stations/infrasound:
     source: "FDSN BDF/HDF via EarthScope DMC, networks AK, AV, IM (IMS I53US elements I53H1-H8)"
-    license: "open (FDSN); IM channels carry no restriction flag at EarthScope; IMS terms to be confirmed by M. West"
+    license: "open (FDSN); republishing the IM (IMS I53US) channels is fine per M. West (Alaska Earthquake Center), 2026-12-05"
     attribution: "doi:10.7914/SN/AK; doi:10.7914/SN/AV; International Miscellaneous Stations, doi:10.7914/vefq-vh75"
     checked: "EarthScope fdsnws/station channel restrictedStatus for IM.I53H*, 2026-10-30"
   rasters/sar/sentinel1_rtc:

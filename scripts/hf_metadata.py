@@ -1,4 +1,4 @@
-"""Build the Hugging Face release metadata for data/peters_dome.zarr.
+"""Build the Hugging Face release metadata for the store named in config/release.yml (`store`).
 
 Writes into release/ (not committed):
 - README.md       dataset card: event, groups with CRS / extent / time / source / licence,
@@ -9,7 +9,7 @@ Writes into release/ (not committed):
 Group facts (dims, sizes, CRS, bounding box, time range) are read from the store; sources and
 licences come from config/release.yml (a group without a matching entry is an error).
 
-    pixi run python scripts/hf_metadata.py [--store data/peters_dome.zarr] [--out release]
+    pixi run python scripts/hf_metadata.py [--store <path>] [--out release]
 """
 
 from __future__ import annotations
@@ -61,6 +61,13 @@ def gaia_cli_rev() -> str:
 
     dep = tomllib.loads((common.ROOT / "pyproject.toml").read_text())["tool"]["pixi"]["pypi-dependencies"]["gaia-cli"]
     return dep["rev"]
+
+
+def _store_cli_rev(store: str) -> str | None:
+    """The gaia-cli commit a gaia-cli staged store records in its root attributes (v2.0 and later)."""
+    root = json.loads((Path(store) / "zarr.json").read_text()).get("attributes", {})
+    rev = root.get("gaia:cli-version")
+    return rev[:7] if rev else None
 
 
 def _git(*args: str) -> str:
@@ -170,12 +177,12 @@ def croissant(cfg: dict, ev: dict, groups: list[dict], url: str, prov: dict) -> 
         "@type": "cr:FileSet",
         "@id": f"zarr/{g['group']}",
         "name": g["group"],
-        "description": (f"Zarr v3 group {g['group']} of peters_dome.zarr. Variables: {', '.join(g['variables'])}. "
+        "description": (f"Zarr v3 group {g['group']} of {cfg['store_name']}. Variables: {', '.join(g['variables'])}. "
                         f"Dims: {g['dims']}. CRS: {g['crs'] or 'n/a (station or vector geometry, lon/lat)'}. "
                         f"Source: {g['source']}. Licence: {g['license']}. Attribution: {g['attribution']}."),
         "containedIn": {"@id": "repo"},
         "encodingFormat": ZARR_MIME,
-        "includes": f"peters_dome.zarr/{g['group']}/**",
+        "includes": f"{cfg['store_name']}/{g['group']}/**",
     } for g in groups]
     lic = cfg["license"]
     return {
@@ -183,10 +190,7 @@ def croissant(cfg: dict, ev: dict, groups: list[dict], url: str, prov: dict) -> 
         "@type": "sc:Dataset",
         "name": cfg["hf_repo"].split("/")[-1],
         "alternateName": cfg["pretty_name"],
-        "description": (f"Multimodal data container for the {ev['name']} ({ev['region']}, "
-                        f"{ev['origin_time_utc']}): seismic, infrasound, SAR, optical, DEM, glacier, geology, soil and "
-                        "meteorology on their native grids, plus the published force-time function and SHALTOP run, "
-                        "in one Zarr v3 store with one group per dataset."),
+        "description": cfg["croissant_description"],
         "conformsTo": [CROISSANT_1_1, GEOCROISSANT_1_0],
         "citeAs": prov["cite_as"],
         "license": f"https://spdx.org/licenses/{lic.upper()}.html" if lic.lower().startswith("cc") else lic,
@@ -211,10 +215,8 @@ def croissant(cfg: dict, ev: dict, groups: list[dict], url: str, prov: dict) -> 
                             "geo": {"@type": "GeoShape", "box": f"{min(souths)} {min(wests)} {max(norths)} {max(easts)}"}},
         "temporalCoverage": f"{min(starts)[:10]}/{max(ends)[:10]}",
         "geocr:coordinateReferenceSystem": sorted({g["crs"] for g in groups if g["crs"]} | {"EPSG:4326"}),
-        "rai:dataCollection": "Staged from public archives with the gaia-cli load/stage contract (scripts/stage_all.sh); "
-                              "rasters on their native grids, only the AOI reprojected; waveforms response-removed.",
-        "rai:dataLimitations": "Not co-registered DEM differences; SHALTOP time zero assumed; soil grids mostly NaN over ice; "
-                               "Synoptic station data not included. See Known gaps in the card.",
+        "rai:dataCollection": cfg["data_collection"],
+        "rai:dataLimitations": cfg["data_limitations"],
         "rai:dataUseCases": "Event reconstruction, multimodal landslide detection and characterization, teaching. "
                             "Not an operational hazard product.",
         "distribution": [repo, *filesets],
@@ -234,6 +236,11 @@ def card(cfg: dict, ev: dict, groups: list[dict], prov: dict, total_bytes: int, 
         f"{fmt_bbox(g['bbox'])} | {fmt_time(g['time'])} | {_mb(g['bytes'])} |"
         for g in groups)
     lic_rows = "\n".join(f"| `{g['group']}` | {g['source']} | {g['license']} | {g['attribution']} |" for g in groups)
+    name, eg = cfg["store_name"], cfg["example_group"]
+    parts = eg.split("/")
+    patterns = [f"{name}/zarr.json", *(f"{name}/{'/'.join(parts[:i])}/zarr.json" for i in range(1, len(parts))), f"{name}/{eg}/**"]
+    gaps = "\n".join(f"- {g}" for g in cfg["known_gaps"])
+    ready = "\n".join(f"| {c} | {lv} | {ev_} |" for c, lv, ev_ in cfg["readiness"])
     yaml_header = {
         "license": cfg["license"],
         "pretty_name": cfg["pretty_name"],
@@ -247,12 +254,14 @@ def card(cfg: dict, ev: dict, groups: list[dict], prov: dict, total_bytes: int, 
 
 # {cfg['pretty_name']}
 
-One Zarr v3 store, `peters_dome.zarr` ({_mb(total_bytes)} MB, {nfiles:,} files), holding every dataset
+One Zarr v3 store, `{name}` ({_mb(total_bytes)} MB, {nfiles:,} files), holding every dataset
 staged for the **{ev['name']}** ({ev['region']}), studied in Toney et al. (2026), JGR Earth Surface
 131(3), e2025JF008577, [doi:10.1029/2025JF008577](https://doi.org/10.1029/2025JF008577). One group per
 dataset, on its native grid, following the [gaia-cli](https://github.com/gaia-hazlab/gaia-cli) staging
 contract. Built by [gaia-peters-dome](https://github.com/gaia-hazlab/gaia-peters-dome) at commit
 `{prov['commit']}`; report with figures at <https://gaia-hazlab.github.io/gaia-peters-dome/>.
+
+{cfg['intro']}
 
 ## Event
 
@@ -271,12 +280,12 @@ import xarray as xr
 from huggingface_hub import snapshot_download
 
 path = snapshot_download("{cfg['hf_repo']}", repo_type="dataset", revision="{cfg['version']}")
-tree = xr.open_datatree(f"{{path}}/peters_dome.zarr", engine="zarr")
-seis = tree["stations/seismic"].to_dataset().xvec.decode_cf()   # station and vector groups are xvec CF-encoded
+tree = xr.open_datatree(f"{{path}}/{name}", engine="zarr")
+ds = tree["{eg}"].to_dataset()   # vector groups are xvec CF-encoded: ds.xvec.decode_cf()
 ```
 
-Download one group only with `allow_patterns=["peters_dome.zarr/zarr.json", "peters_dome.zarr/rasters/zarr.json",
-"peters_dome.zarr/rasters/sar/**"]`: the group plus the `zarr.json` of each parent group.
+Download one group only with `allow_patterns={json.dumps(patterns)}`: the group plus the `zarr.json` of
+each parent group.
 
 ## Groups
 
@@ -297,22 +306,12 @@ which must be passed on with it.
 |---|---|---|---|
 {lic_rows}
 
-Licences checked on 2026-10-30; the check behind each one is recorded in `config/release.yml` of the
-source repository.
+Licences checked {cfg['licences_checked']}; the check behind each one is recorded in
+`config/release.yml` of the source repository.
 
 ## Known gaps
 
-- `dh_post_minus_mosaic` in `datacube` is not co-registered.
-- No post-event ArcticDEM strip over the AOI (latest 2020-11-03); the post-event surface is the release SETSM DEM.
-- `rasters/topography/arcticdem_strips` are raw strips, not filtered or co-registered: 1.5 % of valid cells
-  differ from the ArcticDEM mosaic by more than 100 m and 0.7 % by more than 500 m (maximum 6,560 m against
-  a mosaic maximum of 4,600 m). Mask blunders before differencing; median valid coverage per strip is 6 %.
-- `model/force_published` and `model/shaltop` are the authors' published results, staged unmodified; no
-  inversion or flow simulation is rerun. SHALTOP time zero is assumed equal to the force-inversion zero time.
-- Atmospheric profiles stop at 30 hPa (~24 km).
-- Not included: Synoptic station precipitation (token-gated; terms not reviewed for redistribution), ice
-  thickness grids, permafrost, Daymet, HRRR-Alaska, NPS oblique photos, Sentinel-1 SLC.
-- Soil grids are mostly NaN over ice and bare rock, which covers the source area.
+{gaps}
 
 ## Readiness profile (v0, self-assessed, not reviewed)
 
@@ -321,12 +320,7 @@ Criteria from the GAIA AI-readiness instrument. Evidence level 0 missing, 1 pres
 
 | criterion | level | evidence |
 |---|---|---|
-| A1 provenance and rights | 2 | per-group source, licence and attribution above; sha256 manifest; build commit |
-| A2 physical comparability | 1 | native grids and CRS kept; waveforms response-removed with stated units; DEM vertical datums differ (EGM2008 vs ellipsoid) |
-| A3 quality and gaps | 1 | known gaps listed; no per-sample quality flags beyond source masks (S2 SCL, Landsat QA) |
-| A4 structure and metadata | 2 | Zarr v3, CF time bounds, xvec geometries; Croissant 1.1 + GeoCroissant record |
-| B1 diversity | 0 | one event; not a training corpus on its own |
-| B7 independent partitioning | n/a | no splits; a single-event container |
+{ready}
 
 ## Provenance
 
@@ -348,11 +342,14 @@ doi:10.5066/P13WIS6X, and the attributions of the groups you use.
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--store", default=common.STORE)
+    ap.add_argument("--store", default=None, help="default: `store` in config/release.yml")
     ap.add_argument("--out", default="release")
     a = ap.parse_args()
 
     cfg = yaml.safe_load((common.ROOT / "config/release.yml").read_text())
+    a.store = a.store or str(common.ROOT / cfg["store"])
+    if Path(a.store).name != cfg["store_name"]:
+        sys.exit(f"{a.store} is not named {cfg['store_name']} (store_name in config/release.yml)")
     ev = common.event()["event"]
     groups = describe(a.store, cfg["sources"])
     files = manifest(a.store)
@@ -361,7 +358,7 @@ def main():
     names = ", ".join(c["name"] for c in cfg["creators"])
     prov = {
         "commit": _git("rev-parse", "--short", "HEAD") + ("-dirty" if _git("status", "--porcelain", "--", *BUILD_INPUTS) else ""),
-        "gaia_cli": gaia_cli_rev(),
+        "gaia_cli": _store_cli_rev(a.store) or gaia_cli_rev(),
         "date": dt.date.today().isoformat(),
         "cite_as": f"{names} ({dt.date.today().year}). {cfg['pretty_name']} ({cfg['version']}). "
                    f"GAIA HazLab, Hugging Face. {url}",

@@ -124,9 +124,28 @@ and their difference, ITS_LIVE speed, RGI glacier mask, landslide source/footpri
 SHALTOP maximum thickness and speed, rasterized geology units (code table in attrs), and
 SoilGrids properties with a `depth` dimension.
 
+## Convert: the curated store
+
+gaia-cli only retrieves; its `stage-event` workflow staged `examples/peters-dome.yaml` to Kopah. The
+event-specific step after it lives here (gaia-hazlab/gaia-cli#88, #89), in `src/peters_dome/convert.py`
+and walked through in `notebooks/convert.ipynb`:
+
+```bash
+pixi run convert-fetch   # copy the staged store (586 MB, anonymous) to data/peters_dome_curated.zarr
+pixi run convert         # append the USGS release groups and 1 s envelopes, reconsolidate
+```
+
+| Group added | Size | From |
+|---|---|---|
+| `model/force_published`, `model/shaltop`, `rasters/topography/setsm_post_event`, `vectors/landslide_outlines` | 36 MB | USGS release doi:10.5066/P13WIS6X, unmodified (`release.py`) |
+| `waveforms/seismic/envelope_1-5hz` (144 channels), `waveforms/infrasound/envelope_0.5-5hz` (74) | 2.3 MB | the staged counts: 4th-order Butterworth band-pass, zero phase, 1 s RMS × √2, in m/s and Pa |
+
+The root attributes gain the event facts from `config/event.yml`, so a viewer needs only the store.
+The 3D atlas (gaia-hazlab/gaia-peters-dome#6) reads these groups when they are present.
+
 ## Hugging Face release
 
-The staged store is published as [gaia-hazlab/peters-dome](https://huggingface.co/datasets/gaia-hazlab/peters-dome),
+Published as [gaia-hazlab/peters-dome](https://huggingface.co/datasets/gaia-hazlab/peters-dome),
 in the [GAIA HazLab datasets](https://huggingface.co/gaia-hazlab) collection. Sources, licences and
 attributions per group live in [config/release.yml](config/release.yml); a staged group without an
 entry there stops the release (Synoptic has none on purpose: its terms were not reviewed).
@@ -139,6 +158,9 @@ uv run scripts/hf_publish.py --yes   # upload, tag the version, add to the colle
 ```
 
 Bump `version` in `config/release.yml` for every new upload; the publish script refuses to move a tag.
+`store` and `store_name` there choose what is published: v1.0 is this repository's own store
+(`peters_dome.zarr/`), v2.0 the curated store (`peters_dome_curated.zarr/`, see Convert above). Each
+version's folder stays in the repository; pin `revision="v1.0"` or `"v2.0"` for an exact release.
 
 ## Design choices that depart from gaia-cli defaults
 
