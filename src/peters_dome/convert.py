@@ -29,6 +29,7 @@ from pathlib import Path
 import numpy as np
 import xarray as xr
 import zarr
+from gaia_cli import io as gio
 from scipy.signal import butter, sosfiltfilt
 
 from . import common
@@ -150,7 +151,9 @@ def run(output_path: Output = CURATED, overwrite: Overwrite = False, skip_existi
         group = envelope_group(kind)
         if common.check_group(output_path, group, overwrite, skip_existing):
             common.write_group(envelopes(output_path, kind), output_path, group, overwrite)
-    root = zarr.open_group(output_path, mode="r+")
+    # the same store handle as common.write_group, so an s3:// output works as well as a local path
+    store = gio._zarr_store_for_path(output_path)
+    root = zarr.open_group(store, mode="r+")
     ev = common.event()
     root.attrs.update({
         # the event facts a viewer quotes (config/event.yml, each with its source there)
@@ -160,5 +163,5 @@ def run(output_path: Output = CURATED, overwrite: Overwrite = False, skip_existi
         "gaia-peters-dome:derived_from": STAGED,
         "gaia-peters-dome:added_groups": [*RELEASE_GROUPS.values(), *(envelope_group(k) for k in BANDS)],
     })
-    zarr.consolidate_metadata(output_path)
+    zarr.consolidate_metadata(store)
     log.info("convert: %s reconsolidated", output_path)
